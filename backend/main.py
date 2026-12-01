@@ -240,7 +240,7 @@ def prepare(bdf, events_file):
     epochs=mne.Epochs(raw,events,event_id={"NonTarget":1,"Target":2},
                       tmin=TMIN,tmax=TMAX,baseline=(TMIN,0),
                       preload=True,reject_by_annotation=True,verbose=False)
-    X=epochs.get_data(copy=True)
+    X=epochs.get_data(copy=False)
     y=(epochs.events[:,2]==2).astype(int)
     if len(X)==0:
         raise ValueError("No usable epochs remained.")
