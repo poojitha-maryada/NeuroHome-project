@@ -1,5 +1,5 @@
 from pathlib import Path
-import os, io, tempfile, re, shutil, gc
+import os, io, tempfile, re
 import numpy as np
 import pandas as pd
 import mne
@@ -213,7 +213,7 @@ def read_events(path, run_number=None):
     return out
 
 def prepare(bdf, events_file):
-    raw=mne.io.read_raw_bdf(bdf, preload=str(bdf)+".memmap", verbose=False)
+    raw=mne.io.read_raw_bdf(bdf, preload=True, verbose=False)
     if abs(raw.info["sfreq"]-RAW_SFREQ)>1e-6:
         raise ValueError(f"Expected 2048 Hz raw EEG, got {raw.info['sfreq']} Hz.")
     missing=[c for c in CHANNELS if c not in raw.ch_names]
@@ -240,7 +240,7 @@ def prepare(bdf, events_file):
     epochs=mne.Epochs(raw,events,event_id={"NonTarget":1,"Target":2},
                       tmin=TMIN,tmax=TMAX,baseline=(TMIN,0),
                       preload=True,reject_by_annotation=True,verbose=False)
-    X=epochs.get_data(copy=False)
+    X=epochs.get_data(copy=True)
     y=(epochs.events[:,2]==2).astype(int)
     if len(X)==0:
         raise ValueError("No usable epochs remained.")
@@ -284,15 +284,10 @@ async def predict(eeg_file: UploadFile=File(...), events_file: UploadFile=File(.
     with tempfile.TemporaryDirectory() as td:
         b=Path(td)/Path(eeg_file.filename).name
         e=Path(td)/Path(events_file.filename).name
-        with open(b, "wb") as f:
-            shutil.copyfileobj(eeg_file.file, f, length=1024*1024)
-        with open(e, "wb") as f:
-            shutil.copyfileobj(events_file.file, f, length=1024*1024)
+        b.write_bytes(await eeg_file.read()); e.write_bytes(await events_file.read())
         try:
             X,y,event_commands,run_number,epoch_onsets=prepare(b,e)
-            p=model.predict(X,batch_size=8,verbose=0).reshape(-1)
-            del X
-            gc.collect()
+            p=model.predict(X,verbose=0).reshape(-1)
             pred=(p>=THRESHOLD).astype(int)
             results=[]
             appliance_state={"light":False,"telephone":False,"window":False,"door":False,"tv":False,"radio":False}
